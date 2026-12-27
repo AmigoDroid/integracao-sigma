@@ -92,14 +92,31 @@ export function escolherPacote(lista, c, meses) {
   return { erro: fit.length ? `Há ${fit.length} pacotes de ${periodo} para este cliente. Renove no Sigma e marque como feita.` : `Não há pacote de ${periodo} no servidor deste cliente.` };
 }
 
+/**
+ * Quem pagou pode já ter sido renovado à mão no Sigma. Devolve o resultado quando não é para renovar, ou null quando pode.
+ * `baseAte`: vencimento na hora do pagamento. Avançou depois disso = alguém renovou. Sem ele, ou se a data já cobria o que foi pago, é dúvida:
+ * nenhum crédito é gasto e a revenda decide. `forcar`: ela já decidiu renovar.
+ */
+export function jaRenovado(item, before) {
+  if (item.forcar) return null;
+  const br = (t) => new Date(t * 1000).toLocaleDateString("pt-BR", { timeZone: "America/Fortaleza" }); const slack = 1.5 * DIA;
+  if (item.baseAte && before > item.baseAte + slack) {
+    const enough = !item.incerto && before >= Math.max(item.baseAte, item.pagoEm || 0) + item.months * 28 * DIA - slack;
+    return enough ? { r: "renovado", until: before, motivo: `Já tinha sido renovado no Sigma (vence ${br(before)}). Não gastei outro crédito.` }
+      : { r: "conferir", motivo: `O vencimento mudou no Sigma depois do pagamento (de ${br(item.baseAte)} para ${br(before)}), e não dá para ter certeza de que cobre este pagamento. Não renovei.` };
+  }
+  const due = item.pagoAte ? Math.floor(Date.parse(`${item.pagoAte}T23:59:59-03:00`) / 1000) : 0;
+  if (!due || before < due - slack) return null;
+  if (item.conferirAntes && !item.baseAte) return { r: "renovado", until: before }; // a tentativa anterior deu certo
+  return { r: "conferir", motivo: `No Sigma ele já vence em ${br(before)}, que cobre o que foi pago. Parece já renovado, então não gastei crédito.` };
+}
 /** Renova um item pago. Devolve { r: renovado|conferir|falhou|adiado, until?, motivo? }. */
 export async function renovarPago(context, origin, item, { lista, licenca, waits = [0, 2500, 5000] }) {
   const c = await findOne(context, origin, item.username);
   if (!c) return { r: "falhou", motivo: "Não achei este usuário no Sigma.", semLicenca: true };
   const before = seconds(c.expires_at);
   if (!before) return { r: "falhou", motivo: "Cliente sem vencimento no Sigma.", semLicenca: true };
-  const pago = item.pagoAte ? Math.floor(Date.parse(`${item.pagoAte}T23:59:59-03:00`) / 1000) : 0;
-  if (item.conferirAntes && pago && before >= pago - 1.5 * DIA) return { r: "renovado", until: before, semLicenca: true }; // a tentativa anterior deu certo
+  const feito = jaRenovado(item, before); if (feito) return { ...feito, semLicenca: true };
   const pac = escolherPacote(lista, c, item.months);
   if (pac.erro) return { r: "falhou", motivo: pac.erro, semLicenca: true };
 

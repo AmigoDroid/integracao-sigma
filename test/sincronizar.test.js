@@ -78,3 +78,16 @@ test("login bloqueado não renova nada", T, async () => {
   const s = await sigma({ mode: "cloudflare" }); const { estado, v } = await roda({ ...s, origin: s.origin }, pagos(["a", "cli-venc-1"]));
   assert.equal(estado, "bloqueado"); assert.equal(s.hits.renew, 0); assert.deepEqual(v.calls.licencas, []); assert.equal(v.calls.resultados.at(-1).report.sync, undefined);
 });
+
+test("quem a revenda já renovou no Sigma depois de pagar não gasta outro crédito", T, async () => {
+  const s = await sigma({}); const now = Math.floor(Date.now() / 1000);
+  const { sync } = await roda(s, pagos(["a", "cli-ativo", 1, { baseAte: now - 40 * 86_400, pagoEm: now - 40 * 86_400 }]));
+  assert.equal(sync.itens[0].r, "renovado"); assert.match(sync.itens[0].motivo, /Não gastei outro crédito/); assert.equal(s.hits.renew, 0);
+});
+
+test("na dúvida vira conferir sem gastar crédito; com a ordem da revenda, renova", T, async () => {
+  const s = await sigma({}); const now = Math.floor(Date.now() / 1000); const pagoAte = new Date().toISOString().slice(0, 10);
+  const pouco = { baseAte: now - 2 * 86_400, pagoEm: now, pagoAte: null };
+  const { sync } = await roda(s, pagos(["a", "cli-ativo", 3, pouco], ["b", "cli-ativo", 1, { pagoAte }])); assert.deepEqual(sync.itens.map((x) => x.r), ["conferir", "conferir"]); assert.equal(s.hits.renew, 0);
+  const f = await roda(s, pagos(["b", "cli-ativo", 1, { pagoAte, forcar: true }])); assert.equal(f.sync.itens[0].r, "renovado"); assert.equal(s.hits.renew, 1);
+});

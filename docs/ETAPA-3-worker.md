@@ -7,7 +7,7 @@ vencido nunca é motivo para renovar.
 
 - `sincronizar` `{ id, kind, origin, username, password }`: entra, lê a lista e conta.
   Não muda nada. Campos antigos (`autoRenovar`, `cap`, `evitar`) são ignorados.
-- `renovar` `{ …, itens: [{ id, username, months, pagoAte, conferirAntes }] }`: a VPS
+- `renovar` `{ …, itens: [{ id, username, months, pagoAte, conferirAntes, baseAte, pagoEm, forcar, incerto }] }`: a VPS
   manda só itens da fila de pagos (`sigma_renewals`). Resultado em `report.sync.itens`:
   `{ id, r: renovado|conferir|falhou|adiado, until?, motivo? }`.
 
@@ -19,7 +19,9 @@ vencido nunca é motivo para renovar.
   do mesmo servidor com esse período. Na dúvida entre dois, não renova e explica.
 - **Confirma relendo:** só o vencimento novo confirma. Sem confirmação, ou com salto maior
   do que foi pago, vira `conferir` e não se repete sozinho.
-- **Nova tentativa:** com `conferirAntes`, quem já chegou na data paga não é renovado.
+- **Renovado à mão:** `baseAte` é o vencimento na hora do pagamento. Se avançou depois disso, a revenda já
+  renovou no Sigma: não gasta crédito. Se a data já cobria o que foi pago, vira `conferir`. `forcar`: a revenda
+  conferiu e mandou renovar mesmo assim.
 - **Queda no meio:** item sem licença volta para a fila; item com licença vira `conferir`.
 
 ## Sinal de vida e sessão
