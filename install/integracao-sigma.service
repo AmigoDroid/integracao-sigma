@@ -1,0 +1,17 @@
+[Unit]
+Description=Worker residencial integracao-sigma (DeltaTV)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Ajuste WorkingDirectory para a pasta onde você clonou o projeto.
+WorkingDirectory=%h/integracao-sigma
+EnvironmentFile=%h/integracao-sigma/.env
+ExecStart=/usr/bin/env node src/index.js rodar
+Restart=always
+RestartSec=5
+# O worker não precisa de privilégios; roda com o seu usuário.
+
+[Install]
+WantedBy=default.target
