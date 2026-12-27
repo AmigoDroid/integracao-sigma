@@ -1,8 +1,8 @@
 /*
  * Laço do worker: dá sinal de vida para a VPS, pega no máximo uma tarefa por vez e
- * a executa. Nesta etapa só existe a tarefa `validar_login` — nenhuma operação
- * comercial (renovar, criar teste) roda por aqui. Isso é garantido pela lista
- * PERMITIDAS: qualquer outra tarefa é recusada sem abrir o navegador.
+ * a executa: `validar_login`, `sincronizar` (só lê) e `renovar` (só os clientes
+ * PAGOS que a VPS mandou na tarefa). Tarefa fora da lista PERMITIDAS é recusada
+ * sem abrir o navegador. Enquanto trabalha, segue avisando a VPS que está vivo.
  *
  * Isolamento e credenciais: cada login usa um perfil de navegador temporário,
  * apagado ao fim (sessão isolada por operação). A senha chega na tarefa, é usada em
@@ -18,13 +18,13 @@ import { readState, writeState } from "./config.js";
 import { estadoDe } from "./estado.js";
 import { hide, log } from "./log.js";
 import { autoLogin, openBrowser, originOf } from "./navegador.js";
-import { SessaoCaiu, sincronizar } from "./operacoes.js";
+import { acompanharSessao, esperarSessao, renovarPagos, SessaoCaiu, sincronizar } from "./operacoes.js";
 
-const PERMITIDAS = new Set(["validar_login", "sincronizar"]); // login e sincronização (que pode auto-renovar vencidos, se o painel pedir)
+const PERMITIDAS = new Set(["validar_login", "sincronizar", "renovar"]);
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 /** Executa uma tarefa e reporta o resultado. Devolve o estado final. */
-export async function handleTask(vps, task, { executablePath, headless = true } = {}) {
+export async function handleTask(vps, task, { executablePath, headless = true, pulse = 15_000, waits } = {}) {
   const { id, kind } = task;
   if (!id) return;
   if (task.password) hide(task.password);
@@ -33,10 +33,10 @@ export async function handleTask(vps, task, { executablePath, headless = true } 
   if (last?.id === id) { await vps.resultado(id, last.estado, last.report, last.motivo).catch(() => {}); return last.estado; }
 
   if (!PERMITIDAS.has(kind)) {
-    const motivo = "Operação não habilitada nesta etapa: este worker só valida login. Renovar e criar teste virão depois, com autorização.";
+    const motivo = "Este executor não conhece esta operação. Atualize o programa do PC executor.";
     await vps.resultado(id, "cancelado", null, motivo).catch(() => {});
     writeState({ lastTask: { id, estado: "cancelado", motivo } });
-    log.aviso("Tarefa recusada (não é login):", kind);
+    log.aviso("Tarefa recusada:", kind);
     return "cancelado";
   }
 
@@ -47,15 +47,18 @@ export async function handleTask(vps, task, { executablePath, headless = true } 
   }
 
   await vps.estado(id, "em_execucao");
+  const vivo = setInterval(() => { Promise.resolve(vps.beat?.("ocupado")).catch(() => {}); }, pulse); // sem isto a VPS acha que o PC caiu
   const profile = mkdtempSync(join(tmpdir(), "sigma-op-"));
   let r = null; let estado; let sync = null;
   try {
     const ctx = await openBrowser({ profile, headless, executablePath });
     try {
+      acompanharSessao(ctx, origin, hide);
       r = await autoLogin(ctx, { origin, username: String(task.username || ""), password: String(task.password || ""), say: (t) => log.info(t) });
       estado = estadoDe(r);
-      if (r.ok && kind === "sincronizar") { // login validado: aí sim lê clientes e, se o painel pedir, renova os vencidos
-        sync = await sincronizar(ctx, origin, { autoRenovar: !!task.autoRenovar, cap: Number(task.cap) || 50, evitar: Array.isArray(task.evitar) ? task.evitar : [] });
+      if (r.ok && kind !== "validar_login") { // login validado: aí sim lê clientes ou renova os pagos
+        await esperarSessao(ctx);
+        sync = kind === "renovar" ? await renovarPagos(ctx, origin, Array.isArray(task.itens) ? task.itens : [], { comecar: (item) => vps.comecar(id, item), waits }) : await sincronizar(ctx, origin);
         estado = "concluido";
       }
     } finally { await ctx.close().catch(() => {}); }
@@ -63,16 +66,17 @@ export async function handleTask(vps, task, { executablePath, headless = true } 
     estado = "erro_comunicacao";
     r = { ok: false, report: r?.report || null, text: e instanceof SessaoCaiu ? e.message : `Falha técnica no navegador: ${e.message}`, next: "" };
   } finally {
+    clearInterval(vivo);
     rmSync(profile, { recursive: true, force: true });
   }
 
   const report = sync ? { ...(r.report || {}), sync } : r.report || null;
   const motivo = estado === "concluido"
-    ? (task.autoRenovar ? `${sync.renovados.length} renovados, ${sync.incertos.length} a conferir, ${sync.falhas.length} falhas (${sync.vencidos} vencidos de ${sync.clientes})` : `${sync.clientes} clientes sincronizados`)
+    ? (kind === "renovar" ? `${sync.renovados.length} renovados, ${sync.incertos.length} a conferir, ${sync.falhas.length} falhas` : `${sync.clientes} clientes sincronizados`)
     : (r.ok ? null : `${r.text || ""} ${r.next || ""}`.trim());
   await vps.resultado(id, estado, report, motivo);
   writeState({ lastTask: { id, estado, report, motivo } });
-  log.info(kind === "sincronizar" ? "Sincronização:" : "Validação de login:", estado, motivo || "");
+  log.info({ sincronizar: "Sincronização:", renovar: "Renovação dos pagos:" }[kind] || "Validação de login:", estado, motivo || "");
   return estado;
 }
 

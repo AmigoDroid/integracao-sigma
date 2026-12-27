@@ -43,22 +43,22 @@ f.addEventListener('submit',async(e)=>{
   const body={username:document.getElementById('u').value,password:document.getElementById('p').value};
   if(capToken)body['cap-token']=capToken;
   const r=await fetch('/api/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
-  if(r.ok){f.remove();location.hash='#/home';await fetch('/api/auth/me');msg.textContent='ok';}
+  if(r.ok){f.remove();location.hash='#/home';const t=(await r.json()).token;await fetch('/api/auth/me',{headers:{authorization:'Bearer '+t}});msg.textContent='ok';}
   else{msg.textContent='erro';}
 });
 </script></body></html>`;
 }
 
 /** Sobe um Sigma simulado. Devolve { origin, close, hits }. `hits` conta as chamadas vistas. */
-export function startSigma({ mode = "ok", renewNoop = false } = {}) {
-  const hits = { login: 0, me: 0, challenge: 0, redeem: 0, renew: 0, bodies: [] };
+export function startSigma({ mode = "ok", renewNoop = false, cai = false } = {}) {
+  const hits = { login: 0, me: 0, challenge: 0, redeem: 0, renew: 0, renewed: [], bodies: [] };
   const DIA = 86_400_000; const iso = (ms) => new Date(ms).toISOString();
   // vencidos (NO), um ativo e um teste vencido (deve ser pulado)
   const clients = [
-    { id: "1", username: "cli-venc-1", name: "A", expires_at: iso(Date.now() - 2 * DIA), status: "ACTIVE", is_trial: "NO", package_id: "P1", connections: 1, package: "Mensal", server: "S1" },
-    { id: "2", username: "cli-venc-2", name: "B", expires_at: iso(Date.now() - 5 * DIA), status: "ACTIVE", is_trial: "NO", package_id: "P1", connections: 2, package: "Mensal", server: "S1" },
-    { id: "3", username: "cli-ativo", name: "C", expires_at: iso(Date.now() + 20 * DIA), status: "ACTIVE", is_trial: "NO", package_id: "P1", connections: 1, package: "Mensal", server: "S1" },
-    { id: "4", username: "cli-teste", name: "D", expires_at: iso(Date.now() - 1 * DIA), status: "ACTIVE", is_trial: "YES", package_id: "T1", connections: 1, package: "Teste", server: "S1" },
+    { id: "1", username: "cli-venc-1", name: "A", expires_at: iso(Date.now() - 2 * DIA), status: "ACTIVE", is_trial: "NO", package_id: "P1", connections: 1, package: "Mensal", server: "S1", server_id: "S1" },
+    { id: "2", username: "cli-venc-2", name: "B", expires_at: iso(Date.now() - 5 * DIA), status: "ACTIVE", is_trial: "NO", package_id: "P1", connections: 2, package: "Mensal", server: "S1", server_id: "S1" },
+    { id: "3", username: "cli-ativo", name: "C", expires_at: iso(Date.now() + 20 * DIA), status: "ACTIVE", is_trial: "NO", package_id: "P1", connections: 1, package: "Mensal", server: "S1", server_id: "S1" },
+    { id: "4", username: "cli-teste", name: "D", expires_at: iso(Date.now() - 1 * DIA), status: "ACTIVE", is_trial: "YES", package_id: "T1", connections: 1, package: "Teste", server: "S1", server_id: "S1" },
   ];
   const server = createServer((req, res) => {
     const u = new URL(req.url, "http://x");
@@ -88,6 +88,12 @@ export function startSigma({ mode = "ok", renewNoop = false } = {}) {
       });
     }
     if (req.method === "GET" && u.pathname === "/api/auth/me") { hits.me += 1; return json(200, { data: { username: "admin" } }); }
+    // Como no painel real: cookie não basta, cada pedido leva o token da sessão.
+    if (/^\/api\/(customers|servers)/.test(u.pathname) && req.headers.authorization !== "Bearer sessao-do-sigma") return json(401, { message: "Unauthenticated." });
+    if (req.method === "GET" && u.pathname === "/api/servers") return json(200, { data: [{ id: "S1", name: "S1", status: "ACTIVE", packages: [
+      { id: "P1", name: "Mensal", duration: 1, duration_in: "MONTHS", connections: 1, is_trial: "NO", status: "ACTIVE" }, { id: "P3", name: "Trimestral", duration: 3, duration_in: "MONTHS", connections: 1, is_trial: "NO", status: "ACTIVE" },
+      { id: "P6a", name: "Semestral A", duration: 6, duration_in: "MONTHS", connections: 1, is_trial: "NO" }, { id: "P6b", name: "Semestral B", duration: 6, duration_in: "MONTHS", connections: 1, is_trial: "NO" },
+      { id: "T1", name: "Teste", duration: 6, duration_in: "HOURS", connections: 1, is_trial: "YES", status: "ACTIVE" }] }], meta: { last_page: 1 } });
     if (req.method === "GET" && u.pathname === "/api/customers") {
       const uname = u.searchParams.get("username"); const per = Number(u.searchParams.get("perPage") || u.searchParams.get("per_page") || 100); const page = Number(u.searchParams.get("page") || 1);
       const all = uname ? clients.filter((c) => c.username === uname) : clients;
@@ -97,8 +103,13 @@ export function startSigma({ mode = "ok", renewNoop = false } = {}) {
     if (ren) {
       hits.renew += 1; const c = clients.find((x) => x.id === decodeURIComponent(ren[1]));
       if (!c) return json(404, { error: "not_found" });
-      if (!renewNoop) c.expires_at = iso((c.expires_at && Date.parse(c.expires_at) > Date.now() ? Date.parse(c.expires_at) : Date.now()) + 30 * DIA);
+      let raw = ""; req.on("data", (d) => { raw += d; });
+      return req.on("end", () => {
+      const b = JSON.parse(raw || "{}"); hits.renewed.push([c.username, b.package_id]); const meses = b.package_id === "P3" ? 3 : 1;
+      if (!renewNoop) Object.assign(c, { is_trial: "NO", expires_at: iso((c.expires_at && Date.parse(c.expires_at) > Date.now() ? Date.parse(c.expires_at) : Date.now()) + meses * 30 * DIA) });
+      if (cai) return req.socket.destroy(); // renovou, mas a resposta se perdeu
       return json(200, { data: { id: c.id } });
+      });
     }
     return json(404, { error: "not_found" });
   });

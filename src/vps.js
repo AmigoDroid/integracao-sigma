@@ -7,6 +7,7 @@
  *   POST /parear            { code, computer }            → { token }
  *   POST /sinal   (Bearer)  { estado }                    → { tarefa | null }
  *   POST /tarefa/:id/estado (Bearer) { estado, texto? }   → { ok }
+ *   POST /tarefa/:id/comecar (Bearer) { item }            → { ok }  licença para renovar UM item pago, dada uma vez só
  *   POST /tarefa/:id/resultado (Bearer) { estado, report?, motivo? } → { ok }
  *
  * A tarefa de login traz { id, kind:"validar_login", origin, username, password }.
@@ -36,6 +37,8 @@ export function vpsClient(apiUrl, token = "") {
     async pair(code, computer) { const j = await call("/parear", { code, computer }, { auth: false, tries: 3 }); if (j.token) hide(j.token); return j.token; },
     async beat(estado) { const j = await call("/sinal", { estado }, { tries: 3 }); const t = j.tarefa || null; if (t?.password) hide(t.password); return t; },
     estado: (id, estado, texto) => call(`/tarefa/${encodeURIComponent(id)}/estado`, { estado, ...(texto ? { texto: String(texto).slice(0, 400) } : {}) }, { tries: 2 }).catch(() => {}),
+    /** Licença antes de renovar. Sem resposta ou sem `ok`, não renova. Nunca é repetida. */
+    comecar: async (id, item) => (await call(`/tarefa/${encodeURIComponent(id)}/comecar`, { item })).ok === true,
     resultado: (id, estado, report, motivo) => call(`/tarefa/${encodeURIComponent(id)}/resultado`, { estado, ...(report ? { report } : {}), ...(motivo ? { motivo: String(motivo).slice(0, 400) } : {}) }, { tries: 5 }),
   };
 }

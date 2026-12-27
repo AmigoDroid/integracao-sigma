@@ -70,12 +70,12 @@ test("desafio da Cloudflare → verificacao_humana", T, async () => {
   assert.equal(await handleTask(v, login(s.origin), { executablePath: CHROME }), "verificacao_humana");
 });
 
-test("operação comercial é recusada sem abrir o navegador", T, async () => {
+test("operação desconhecida é recusada sem abrir o navegador", T, async () => {
   freshDir(); const s = await sigma("ok"); const v = fakeVps();
-  const estado = await handleTask(v, { id: "op-renovar", kind: "renovar", origin: s.origin, username: "admin", password: "x" }, { executablePath: CHROME });
+  const estado = await handleTask(v, { id: "op-criar", kind: "criar_teste", origin: s.origin, username: "admin", password: "x" }, { executablePath: CHROME });
   assert.equal(estado, "cancelado");
   assert.equal(s.hits.login, 0);
-  assert.match(v.calls.resultados.at(-1).motivo, /só valida login/i);
+  assert.match(v.calls.resultados.at(-1).motivo, /não conhece esta operação/i);
 });
 
 test("idempotência: a mesma tarefa não roda duas vezes", T, async () => {
