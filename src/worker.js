@@ -18,8 +18,9 @@ import { readState, writeState } from "./config.js";
 import { estadoDe } from "./estado.js";
 import { hide, log } from "./log.js";
 import { autoLogin, openBrowser, originOf } from "./navegador.js";
+import { SessaoCaiu, sincronizar } from "./operacoes.js";
 
-const PERMITIDAS = new Set(["validar_login"]); // ETAPA 1: só validação de login
+const PERMITIDAS = new Set(["validar_login", "sincronizar"]); // login e sincronização (que pode auto-renovar vencidos, se o painel pedir)
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 /** Executa uma tarefa e reporta o resultado. Devolve o estado final. */
@@ -47,23 +48,31 @@ export async function handleTask(vps, task, { executablePath, headless = true } 
 
   await vps.estado(id, "em_execucao");
   const profile = mkdtempSync(join(tmpdir(), "sigma-op-"));
-  let r = null; let estado;
+  let r = null; let estado; let sync = null;
   try {
     const ctx = await openBrowser({ profile, headless, executablePath });
-    try { r = await autoLogin(ctx, { origin, username: String(task.username || ""), password: String(task.password || ""), say: (t) => log.info(t) }); }
-    finally { await ctx.close().catch(() => {}); }
-    estado = estadoDe(r);
+    try {
+      r = await autoLogin(ctx, { origin, username: String(task.username || ""), password: String(task.password || ""), say: (t) => log.info(t) });
+      estado = estadoDe(r);
+      if (r.ok && kind === "sincronizar") { // login validado: aí sim lê clientes e, se o painel pedir, renova os vencidos
+        sync = await sincronizar(ctx, origin, { autoRenovar: !!task.autoRenovar, cap: Number(task.cap) || 50, evitar: Array.isArray(task.evitar) ? task.evitar : [] });
+        estado = "concluido";
+      }
+    } finally { await ctx.close().catch(() => {}); }
   } catch (e) {
-    r = { ok: false, report: null, text: `Falha técnica no navegador: ${e.message}`, next: "" };
     estado = "erro_comunicacao";
+    r = { ok: false, report: r?.report || null, text: e instanceof SessaoCaiu ? e.message : `Falha técnica no navegador: ${e.message}`, next: "" };
   } finally {
     rmSync(profile, { recursive: true, force: true });
   }
 
-  const motivo = r.ok ? null : `${r.text || ""} ${r.next || ""}`.trim();
-  await vps.resultado(id, estado, r.report || null, motivo);
-  writeState({ lastTask: { id, estado, report: r.report || null, motivo } });
-  log.info("Validação de login:", estado);
+  const report = sync ? { ...(r.report || {}), sync } : r.report || null;
+  const motivo = estado === "concluido"
+    ? (task.autoRenovar ? `${sync.renovados.length} renovados, ${sync.incertos.length} a conferir, ${sync.falhas.length} falhas (${sync.vencidos} vencidos de ${sync.clientes})` : `${sync.clientes} clientes sincronizados`)
+    : (r.ok ? null : `${r.text || ""} ${r.next || ""}`.trim());
+  await vps.resultado(id, estado, report, motivo);
+  writeState({ lastTask: { id, estado, report, motivo } });
+  log.info(kind === "sincronizar" ? "Sincronização:" : "Validação de login:", estado, motivo || "");
   return estado;
 }
 

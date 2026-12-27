@@ -50,8 +50,16 @@ f.addEventListener('submit',async(e)=>{
 }
 
 /** Sobe um Sigma simulado. Devolve { origin, close, hits }. `hits` conta as chamadas vistas. */
-export function startSigma({ mode = "ok" } = {}) {
-  const hits = { login: 0, me: 0, challenge: 0, redeem: 0, bodies: [] };
+export function startSigma({ mode = "ok", renewNoop = false } = {}) {
+  const hits = { login: 0, me: 0, challenge: 0, redeem: 0, renew: 0, bodies: [] };
+  const DIA = 86_400_000; const iso = (ms) => new Date(ms).toISOString();
+  // vencidos (NO), um ativo e um teste vencido (deve ser pulado)
+  const clients = [
+    { id: "1", username: "cli-venc-1", name: "A", expires_at: iso(Date.now() - 2 * DIA), status: "ACTIVE", is_trial: "NO", package_id: "P1", connections: 1, package: "Mensal", server: "S1" },
+    { id: "2", username: "cli-venc-2", name: "B", expires_at: iso(Date.now() - 5 * DIA), status: "ACTIVE", is_trial: "NO", package_id: "P1", connections: 2, package: "Mensal", server: "S1" },
+    { id: "3", username: "cli-ativo", name: "C", expires_at: iso(Date.now() + 20 * DIA), status: "ACTIVE", is_trial: "NO", package_id: "P1", connections: 1, package: "Mensal", server: "S1" },
+    { id: "4", username: "cli-teste", name: "D", expires_at: iso(Date.now() - 1 * DIA), status: "ACTIVE", is_trial: "YES", package_id: "T1", connections: 1, package: "Teste", server: "S1" },
+  ];
   const server = createServer((req, res) => {
     const u = new URL(req.url, "http://x");
     const send = (status, headers, body) => { res.writeHead(status, headers); res.end(body); };
@@ -80,7 +88,19 @@ export function startSigma({ mode = "ok" } = {}) {
       });
     }
     if (req.method === "GET" && u.pathname === "/api/auth/me") { hits.me += 1; return json(200, { data: { username: "admin" } }); }
+    if (req.method === "GET" && u.pathname === "/api/customers") {
+      const uname = u.searchParams.get("username"); const per = Number(u.searchParams.get("perPage") || u.searchParams.get("per_page") || 100); const page = Number(u.searchParams.get("page") || 1);
+      const all = uname ? clients.filter((c) => c.username === uname) : clients;
+      return json(200, { data: all.slice((page - 1) * per, page * per), meta: { total: all.length, last_page: Math.max(1, Math.ceil(all.length / per)) } });
+    }
+    const ren = req.method === "POST" && u.pathname.match(/^\/api\/customers\/([^/]+)\/renew$/);
+    if (ren) {
+      hits.renew += 1; const c = clients.find((x) => x.id === decodeURIComponent(ren[1]));
+      if (!c) return json(404, { error: "not_found" });
+      if (!renewNoop) c.expires_at = iso((c.expires_at && Date.parse(c.expires_at) > Date.now() ? Date.parse(c.expires_at) : Date.now()) + 30 * DIA);
+      return json(200, { data: { id: c.id } });
+    }
     return json(404, { error: "not_found" });
   });
-  return new Promise((ok) => server.listen(0, "127.0.0.1", () => ok({ origin: `http://127.0.0.1:${server.address().port}`, hits, close: () => new Promise((r) => server.close(r)) })));
+  return new Promise((ok) => server.listen(0, "127.0.0.1", () => ok({ origin: `http://127.0.0.1:${server.address().port}`, hits, clients, close: () => new Promise((r) => server.close(r)) })));
 }

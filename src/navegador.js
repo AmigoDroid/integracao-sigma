@@ -12,6 +12,8 @@
  *
  * A senha fica só em memória, usada no fill. Não é gravada e não vai para o log.
  */
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { blockedAt, capAnswer, loginAnswer, NEXT_STEP } from "./estado.js";
 
 const OPEN_MS = 45_000; const FORM_MS = 25_000; const LOGIN_MS = 90_000;
@@ -27,6 +29,9 @@ export function originOf(address) {
 
 export async function openBrowser({ profile, headless = true, executablePath, channel = "chrome", sandbox = !process.env.CHROMIUM_NO_SANDBOX }) {
   const { chromium } = await import("playwright-core");
+  // Desliga o gerenciador de senhas e a checagem de vazamento pela preferência do perfil: a senha do Sigma digitada no login nunca é
+  // enviada ao Google para conferência, nem salva. Reforça os flags de --disable-features.
+  try { const d = join(profile, "Default"); mkdirSync(d, { recursive: true }); writeFileSync(join(d, "Preferences"), JSON.stringify({ credentials_enable_service: false, profile: { password_manager_enabled: false, password_manager_leak_detection: false } })); } catch { /* perfil gerenciado pelo Playwright */ }
   try {
     // Sem telemetria do Chrome: a senha digitada no formulário não pode ir para o Google (checagem de vazamento), nem pings de fundo.
     const args = ["--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-sync", "--disable-component-update",
