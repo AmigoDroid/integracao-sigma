@@ -8,7 +8,7 @@
  */
 import { createServer } from "node:http";
 
-const BASE = "/api/v1/revenda-pro/integracao-sigma";
+const BASE = "/api/v1/revenda-pro/panels/integracao-sigma/worker";
 
 export function startVps({ code = "ABCDEFGHJK" } = {}) {
   const st = { token: "", fila: [], resultados: new Map(), estados: new Map(), sinais: 0 };

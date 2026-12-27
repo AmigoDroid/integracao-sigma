@@ -29,7 +29,8 @@ export async function openBrowser({ profile, headless = true, executablePath, ch
   const { chromium } = await import("playwright-core");
   try {
     // Sem telemetria do Chrome: a senha digitada no formulário não pode ir para o Google (checagem de vazamento), nem pings de fundo.
-    const args = ["--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-features=PasswordLeakDetection,OptimizationHints,Translate,InterestFeedContentSuggestions"];
+    const args = ["--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-sync", "--disable-component-update",
+      "--disable-features=PasswordLeakDetection,BulkLeakCheck,AutofillServerCommunication,OptimizationHints,Translate,InterestFeedContentSuggestions,Reporting"];
     return await chromium.launchPersistentContext(profile, { headless, args, ...(executablePath ? { executablePath } : { channel }), chromiumSandbox: sandbox, viewport: null, acceptDownloads: false, serviceWorkers: "block" });
   } catch (e) {
     const m = String(e?.message || "");

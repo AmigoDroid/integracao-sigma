@@ -22,7 +22,7 @@ nada (isso vem depois, com autorização). Login antigo dos outros painéis inta
 
 ## Protocolo com a VPS (a implementar na etapa 2, no backend)
 
-Base: `POST {DELTATV_API_URL}/api/v1/revenda-pro/integracao-sigma`
+Base: `POST {DELTATV_API_URL}/api/v1/revenda-pro/panels/integracao-sigma/worker` (implementado na etapa 2)
 
 | Rota | Corpo | Resposta |
 |---|---|---|

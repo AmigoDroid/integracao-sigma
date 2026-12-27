@@ -17,7 +17,7 @@ import { hide } from "./log.js";
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 export function vpsClient(apiUrl, token = "") {
-  const base = `${apiUrl}/api/v1/revenda-pro/integracao-sigma`;
+  const base = `${apiUrl}/api/v1/revenda-pro/panels/integracao-sigma/worker`;
   const call = async (path, body, { auth = true, tries = 1 } = {}) => {
     for (let n = 1; ; n += 1) {
       let r;
