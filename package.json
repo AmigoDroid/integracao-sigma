@@ -1,0 +1,18 @@
+{
+  "name": "integracao-sigma",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Worker residencial que executa as operações do Sigma para o DeltaTV, pela conexão de casa.",
+  "engines": { "node": ">=22" },
+  "bin": { "integracao-sigma": "src/index.js" },
+  "scripts": {
+    "parear": "node src/index.js parear",
+    "start": "node src/index.js rodar",
+    "diagnostico": "node src/index.js diagnostico",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "playwright-core": "^1.49.0"
+  }
+}
